@@ -7,6 +7,8 @@ const MPS_MPH = 2.236936;
 let route = null, nav = null, map = null, meMarker = null, watchId = null;
 let wakeLock = null, demoTimer = null, demoD = 0, demoMode = false;
 let muted = false, following = true, lastState = null, lastSpoken = '';
+let resumeFrom = null, lastSave = 0;
+const PROGRESS_KEY = 'sugarloaf-progress-v1';
 let speeds = [], startWarnDone = false;
 
 /* ------------------------------------------------------------------ icons */
@@ -56,6 +58,28 @@ function say(text, priority = 1) {
     lastSpoken = text;
   } catch {}
 }
+
+/* ------------------------------------------------- remembering where you got to */
+/* Stopping for fuel and closing the app should not restart the ride. The saved
+   mile-marker also tells the engine which leg you are on where the route rides the
+   same road twice — standing still, nothing else can distinguish them. */
+function loadProgress() {
+  try {
+    const p = JSON.parse(localStorage.getItem(PROGRESS_KEY) || 'null');
+    if (!p || typeof p.d !== 'number' || !Number.isFinite(p.d)) return null;
+    if (Date.now() - p.t > 12 * 3600 * 1000) return null;         // yesterday's ride
+    if (p.d < 500 || p.d > route.total - 300) return null;        // near either end: just start
+    return p;
+  } catch { return null; }
+}
+function saveProgress(d) {
+  if (demoMode || d == null || !Number.isFinite(d)) return;
+  const now = Date.now();
+  if (now - lastSave < 5000) return;
+  lastSave = now;
+  try { localStorage.setItem(PROGRESS_KEY, JSON.stringify({ d, t: now })); } catch {}
+}
+function clearProgress() { try { localStorage.removeItem(PROGRESS_KEY); } catch {} }
 
 /* ------------------------------------------------------------------ misc UI */
 let toastT = null;
@@ -167,6 +191,8 @@ function render(st) {
 
   if (st.snapped) placeMe(st.snapped, st.heading);
   for (const e of st.events) say(e.text, e.priority);
+
+  if (st.arrived) clearProgress(); else saveProgress(st.d);
 }
 
 /* ------------------------------------------------------------------ fixes */
@@ -269,10 +295,14 @@ async function begin(mode) {
   if (!map) initMap();
   setTimeout(() => map.invalidateSize(), 60);
 
-  nav = new Navigator(route);
+  nav = new Navigator(route, (mode === 'live' && resumeFrom != null) ? { resumeFrom } : {});
   unlockVoice();
-  say(mode === 'demo' ? 'Practice run. Starting the Sugarloaf Twisty.'
-                      : 'Navigation started. Ride safe.', 2);
+  if (mode === 'demo') say('Practice run. Starting the Sugarloaf Twisty.', 2);
+  else if (resumeFrom != null) {
+    const mi = (resumeFrom / 1609.344).toFixed(1);
+    say(`Picking up where you left off, mile ${mi}. Ride safe.`, 2);
+    toast(`Resuming at mile ${mi}`, 4000);
+  } else say('Navigation started. Ride safe.', 2);
   await keepAwake();
 
   if (mode === 'demo') startDemo(); else startGPS();
@@ -360,8 +390,18 @@ async function downloadTiles() {
     caches.open('tiles-v1').then(c => c.keys()).then(k => { if (k.length > 200) mark('offline', true); });
   }
 
-  $('btn-start').onclick = () => begin('live');
-  $('btn-resume').onclick = () => { startWarnDone = true; begin('live'); };
+  const saved = loadProgress();
+  if (saved) {
+    resumeFrom = saved.d;
+    const mi = (saved.d / 1609.344).toFixed(1);
+    $('btn-start').textContent = `Resume at mile ${mi}`;
+    $('btn-resume').textContent = 'Start over';
+    $('btn-start').onclick = () => { startWarnDone = true; begin('live'); };
+    $('btn-resume').onclick = () => { clearProgress(); resumeFrom = null; begin('live'); };
+  } else {
+    $('btn-start').onclick = () => begin('live');
+    $('btn-resume').onclick = () => { startWarnDone = true; begin('live'); };
+  }
   $('btn-demo').onclick = () => begin('demo');
   $('btn-tiles').onclick = downloadTiles;
   $('btn-stop').onclick = stopAll;

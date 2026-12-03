@@ -1,6 +1,6 @@
-import { Navigator } from '../nav-engine.js';
+import { Navigator } from '../sugarloaf-nav/nav-engine.js';
 import { route } from './sim.mjs';
-import { pointAt, segIndexAt } from '../nav-engine.js';
+import { pointAt, segIndexAt } from '../sugarloaf-nav/nav-engine.js';
 
 const MPH = 0.44704;
 function rng(s=5){let x=s>>>0;return()=>{x=(x*1664525+1013904223)>>>0;return x/4294967296}}

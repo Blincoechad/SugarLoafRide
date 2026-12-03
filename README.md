@@ -18,6 +18,8 @@ up Sugarloaf Mountain, which normal routers refuse to reproduce.
 - Shows the next turn in large type, the one after it, speed, distance left and ETA
 - Keeps the screen awake while navigating
 - Works offline once the app and map tiles are cached
+- Remembers how far you got, so stopping for fuel and closing the app resumes where
+  you left off instead of restarting the loop
 - Has a practice mode that replays the ride at 6× speed with no GPS, so you can hear the prompts at home
 
 ## Running it
@@ -90,6 +92,24 @@ The engine tests ride the whole route at 1 Hz with GPS noise, crawl through the
 summit U-turn, miss a turn and come back, start cold from four different points,
 and survive 14 m noise with 35% of fixes dropped. The browser tests run the actual
 page in Chromium with a mocked GPS and assert on what the app would have spoken.
+
+## Stopping and resuming
+
+The app saves your mile-marker to `localStorage` every five seconds and offers
+**Resume at mile X** when you reopen it within twelve hours. That is not only a
+convenience. This route rides Rockridge Road, Greenpond Road and Sugarloaf Mountain
+Road twice, in opposite directions, so a phone standing still at the kerb on the way
+home sits on tarmac the route also covers at mile 8. Position alone cannot tell the
+two apart. Three things resolve it, in order:
+
+1. the saved mile-marker, which picks the nearer leg;
+2. your heading, once you are moving, which rules out the leg running the other way;
+3. the search window, which is sized by how far the bike could have travelled since
+   the last fix — so standing still, the road half a mile on is not a candidate.
+
+The window is near-symmetric for the same reason. Clamping only backward movement
+biases every noisy fix forward, and five minutes parked is enough for that to walk
+the position onto the far leg on its own.
 
 ## Speed
 

@@ -76,7 +76,11 @@ function project(p, a, b, kx, ky) {
 
 export const DEFAULTS = {
   windowBack: 80,        // m of route behind us that we will still snap to
-  windowFwd: 700,        // m ahead — covers a fix lost for ~20 s at speed
+  windowFwdMin: 30,      // m ahead, floor when the speed is known
+  windowFwdBlind: 150,   // m ahead, floor when the device reports no speed
+  windowFwdMax: 3000,    // m ahead, ceiling
+  speedSlack: 15,        // m/s of headroom over the reported speed
+  maxSpeedMps: 50,       // 112 mph — the blind-case assumption
   backwardCost: 0.6,     // penalty per metre of backward movement
   wrongWayCost: 45,      // penalty for facing against the route
   offRouteDist: 50,      // m of cross-track that counts as "off"
@@ -93,12 +97,12 @@ export const DEFAULTS = {
   farSec: 30,            // seconds of warning for the first call
   nearSec: 14,           //   "" the set-up call — brake and pick your line
   nowSec: 3,             //   "" the call at the junction
-  windowFwdSec: 25,      // search at least this many seconds of road ahead
   chainM: 400,           // announce the next-but-one if it is this close
   chainSec: 12,          //   "" or this many seconds, whichever is further
   longLegM: 4000,        // "continue for N miles" when a leg is at least this long
   arriveM: 40,
   speakBends: true,
+  resumeFrom: null,      // mile-marker hint (metres) from a previous session, if any
 };
 
 const M_PER_MI = 1609.344;
@@ -144,6 +148,7 @@ export class Navigator {
     this.passedIdx = 0;         // maneuvers before this one are done with
     this._lastD = null;         // previous fix's distance, to size the at-the-turn window
     this.speedAvg = null;       // smoothed speed, m/s, for timing the prompts
+    this._lastT = null;         // time of the previous fix, to bound the search window
     this.arrived = false;
     this.crossTrack = 0;
     this.speed = 0;
@@ -203,13 +208,30 @@ export class Navigator {
       this.speedAvg = this.speedAvg == null ? speed : this.speedAvg * 0.7 + speed * 0.3;
     }
     const events = [];
+    const dt = this._lastT == null ? 1 : Math.max(0.2, Math.min(120, (t - this._lastT) / 1000));
 
     let match, relocated = false;
     if (this.d == null) {
-      match = this._search(pos, 0, rt.total, null, heading, speed, 'earliest'); // first fix
+      // First fix of the session. If we know roughly where this rider got to last
+      // time, use that to choose between legs that sit on the same tarmac; otherwise
+      // assume the start. A rider already moving is sorted out by heading instead.
+      const pref = (o.resumeFrom != null && Number.isFinite(o.resumeFrom)) ? o.resumeFrom : 'earliest';
+      match = this._search(pos, 0, rt.total, null, heading, speed, pref);
     } else {
-      const fwd = Math.max(o.windowFwd, (this.speedAvg || 0) * o.windowFwdSec);
-      match = this._search(pos, this.d - o.windowBack, this.d + fwd, this.d, heading, speed);
+      // How far to look is set by how far the bike could have got since the last fix.
+      // Standing still, the road 700 m on is not a candidate — which matters where the
+      // route doubles back a metre from itself, as it does up Sugarloaf and along the
+      // Old State Road 50 frontage. The window is near-symmetric so that noise has no
+      // preferred direction to creep in.
+      const vNow = speed != null ? speed : this.speedAvg;
+      const fwd = vNow == null
+        ? Math.min(o.windowFwdMax, Math.max(o.windowFwdBlind, dt * o.maxSpeedMps))
+        : Math.min(o.windowFwdMax, Math.max(o.windowFwdMin, dt * (vNow + o.speedSlack)));
+      const back = Math.min(o.windowBack, Math.max(20, fwd));
+      // Prefer the candidate nearest where we already were. After a long gap the
+      // window is necessarily wide, and on a road the route rides twice both legs
+      // match equally well — nearest-to-last is the only sane way to choose.
+      match = this._search(pos, this.d - back, this.d + fwd, this.d, heading, speed, this.d);
       // Lost the thread for several fixes running? Only then look along the whole route,
       // and prefer a match near where we already were — a one-off bad fix must never
       // teleport us to the matching stretch of road on the way home.
@@ -269,9 +291,14 @@ export class Navigator {
     // A fix we do not believe moves nothing. Holding position beats being dragged to
     // the edge of the search window by one bad reading.
     else if (!this.offRoute && match.dist <= tol) {
+      // Nor do we creep. Where the route doubles back on itself the far leg is only a
+      // metre away in space but half a mile away along the route, and a long wait at a
+      // gas station is thousands of chances for noise to ratchet onto it. If a match
+      // is further ahead than the bike could have travelled, ignore it and hold.
       this.d = Math.max(match.d, this.d - o.maxBackStep);
     }
 
+    this._lastT = t;
     this._prompts(events, t);
     return this._state(events, t);
   }

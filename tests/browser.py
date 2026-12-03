@@ -190,6 +190,65 @@ try:
         check('skip-ahead control appears in practice mode', page.is_visible('#btn-skip'))
         page.screenshot(path=f'{OUT}/6-practice.png')
 
+        print('\n=== I. Stopping and picking it back up ===')
+        # leave practice mode first
+        if page.is_visible('#btn-stop'):
+            page.click('#btn-stop')
+            page.wait_for_timeout(400)
+        # ride a stretch of CR 561 (a road the route uses only once), then stop
+        page.evaluate("localStorage.clear()")
+        ctx.set_geolocation({'latitude': at(96000)[0], 'longitude': at(96000)[1], 'accuracy': 8})
+        page.click('#btn-start')
+        page.wait_for_timeout(500)
+        drive(96000, 96900, 30)
+        mid = page.evaluate('window.__dbg')
+        page.click('#btn-stop')
+        page.wait_for_timeout(300)
+        saved = page.evaluate("JSON.parse(localStorage.getItem('sugarloaf-progress-v1') || 'null')")
+        # saves are throttled to one every 5 s, so it lands somewhere on the stretch
+        # just ridden rather than exactly at the last fix
+        check('progress saved while riding',
+              saved and 95600 <= saved['d'] <= (mid['d'] + 400),
+              f"saved {round(saved['d']) if saved else None}, ride reached {round(mid['d']) if mid else None}")
+
+        page.reload(wait_until='networkidle')
+        page.wait_for_timeout(600)
+        label = page.inner_text('#btn-start')
+        check('start screen offers to resume', 'Resume at mile' in label, label)
+        check('start-over option offered', page.inner_text('#btn-resume').lower() == 'start over')
+
+        page.click('#btn-start')
+        page.wait_for_timeout(500)
+        lat, lon = at(96900)
+        for k in range(4):
+            ctx.set_geolocation({'latitude': lat, 'longitude': lon, 'accuracy': 8})
+            page.wait_for_timeout(200)
+        back = page.evaluate('window.__dbg')
+        check('resumes at the same mile, not the start',
+              back and abs(back['d'] - 96900) < 500, f"resumed at {back}")
+        page.click('#btn-stop'); page.wait_for_timeout(250)
+
+        # the hard case: parked on Rockridge Road on the way home, which the route
+        # also rides outbound at mile 8
+        page.evaluate("localStorage.setItem('sugarloaf-progress-v1', JSON.stringify({d:137900,t:Date.now()}))")
+        page.reload(wait_until='networkidle')
+        page.wait_for_timeout(600)
+        check('offers to resume on the homeward leg', 'Resume at mile 85' in page.inner_text('#btn-start'),
+              page.inner_text('#btn-start'))
+        lat, lon = at(137900)
+        ctx.set_geolocation({'latitude': lat, 'longitude': lon, 'accuracy': 8})
+        page.click('#btn-start')
+        page.wait_for_timeout(1200)
+        d2 = page.evaluate('window.__dbg')
+        check('resumes on the homeward leg, not the outbound one at mile 8',
+              d2 and abs(d2['d'] - 137900) < 600, f"resumed at mile {round(d2['d']/1609.344,1) if d2 else None}")
+        check('next instruction belongs to the end of the ride',
+              'bend' in page.inner_text('#instr').lower() or 'arriv' in page.inner_text('#instr').lower(),
+              page.inner_text('#instr'))
+        page.screenshot(path=f'{OUT}/7-resume.png')
+        page.click('#btn-stop'); page.wait_for_timeout(250)
+        page.evaluate("localStorage.clear()")
+
         br.close()
 finally:
     srv.terminate()

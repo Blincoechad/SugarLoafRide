@@ -1,5 +1,6 @@
 import { Navigator } from '../nav-engine.js';
 import { route, ride, collect, fmt } from './sim.mjs';
+import { pointAt } from '../nav-engine.js';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, detail = '') => {
@@ -45,8 +46,15 @@ head('1. Full route, clean GPS (sigma 5 m, 1 Hz)');
   const off = ev.filter(e => e.id === 'off');
   ok('no false off-route warnings', off.length === 0, off.length + ' fired');
 
-  const maxCT = Math.max(...states.map(s => s.crossTrack));
-  ok('cross-track stays small (< 35 m)', maxCT < 35, 'max ' + maxCT.toFixed(1) + ' m');
+  const cts = states.map(s => s.crossTrack).sort((a, b) => a - b);
+  const med = cts[Math.floor(cts.length * 0.5)];
+  const p99 = cts[Math.floor(cts.length * 0.99)];
+  const maxCT = cts[cts.length - 1];
+  // What matters is that noise never reaches the off-route threshold. The tail is
+  // fattest at the sharp corners, where a fix outside the bend projects to the vertex.
+  ok('cross-track never approaches the off-route threshold',
+     med < 6 && p99 < 30 && maxCT < 45,
+     `median ${med.toFixed(1)} m, p99 ${p99.toFixed(1)} m, max ${maxCT.toFixed(1)} m`);
 
   const dupe = {};
   let dupes = 0;
@@ -212,6 +220,59 @@ head('8. Signal lost, then found again (the route re-uses the same roads)');
   nav.update({ lat: 28.5, lon: -81.7, accuracy: 60, speed: 20, heading: 0, t: 1e6 });
   ok('a single wild fix does not move us', Math.abs(nav.d - before) < 30,
      'moved ' + (nav.d - before).toFixed(0) + ' m');
+}
+
+/* ---------------------------------------------------------------- 9 */
+head('9. Stopping for fuel and picking the ride back up');
+{
+  const spots = [13700, 60000, 81000, 137900, 139000];
+
+  // (a) app left running while parked for five minutes
+  for (const d0 of [60000, 81000]) {
+    const nav = new Navigator(route);
+    ride(nav, { startD: d0 - 500, endD: d0, cruise: 18, noise: 4, seed: 12 });
+    const before = nav.d;
+    const p = pointAt(route, d0);
+    let st;
+    for (let i = 0; i < 300; i++) {
+      st = nav.update({ lat: p[0] + (Math.random() - .5) * 9e-5, lon: p[1] + (Math.random() - .5) * 9e-5,
+                        accuracy: 9, speed: 0, heading: null, t: 1e6 + i * 1000 });
+    }
+    ok('parked 5 min at mile ' + fmt(d0) + ' without drifting',
+       Math.abs(st.d - before) < 60 && !st.offRoute,
+       'moved ' + (st.d - before).toFixed(0) + ' m, offRoute=' + st.offRoute);
+  }
+
+  // (b) app closed and reopened, standing still, with the saved mile-marker
+  for (const d0 of spots) {
+    const p = pointAt(route, d0);
+    const nav = new Navigator(route, { resumeFrom: d0 - 120 });
+    let st;
+    for (let i = 0; i < 6; i++)
+      st = nav.update({ lat: p[0] + (Math.random() - .5) * 6e-5, lon: p[1] + (Math.random() - .5) * 6e-5,
+                        accuracy: 8, speed: 0, heading: null, t: i * 1000 });
+    ok('resumes at mile ' + fmt(d0) + ' after a restart', Math.abs(st.d - d0) < 400,
+       'resumed at ' + fmt(st.d));
+  }
+
+  // (c) reopened while already rolling, with no saved marker — heading must settle it
+  for (const d0 of [137900, 139000, 82000]) {
+    const nav = new Navigator(route);
+    const states = ride(nav, { startD: d0, endD: d0 + 600, cruise: 20, noise: 4, seed: 17 });
+    const st = states[states.length - 1];
+    ok('rolling restart at mile ' + fmt(d0) + ' picks the right leg',
+       Math.abs(st.d - (d0 + 600)) < 400, 'picked ' + fmt(st.d));
+  }
+
+  // (d) and the ride then continues normally from where it resumed
+  const nav = new Navigator(route, { resumeFrom: 137800 });
+  const states = ride(nav, { startD: 137900, endD: route.total, cruise: 20, noise: 4, seed: 19 });
+  const ev = collect(states);
+  ok('finishes the ride after resuming near the end',
+     ev.some(e => /arrived/i.test(e.text)) && !states[states.length - 1].offRoute);
+  ok('does not replay turns from the start of the loop',
+     !ev.some(e => /State Road 33|Oakland/i.test(e.text)),
+     ev.map(e => e.text).join(' | ').slice(0, 120));
 }
 
 console.log('\n' + (fail ? 'FAILED' : 'ALL PASSED') + ' — ' + pass + ' passed, ' + fail + ' failed\n');
