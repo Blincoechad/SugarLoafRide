@@ -85,10 +85,17 @@ export const DEFAULTS = {
   rejoinFixes: 3,
   tieM: 25,              // cold-start candidates this close count as a tie
   maxBackStep: 10,       // m the snapped position may slip back in one fix
+  // Prompt distances are floors. What actually decides them is time-to-turn, so a
+  // rider at 85 gets the same seconds of warning as one pottering at 35.
   farM: 800,             // ≈ half a mile
   nearM: 250,
   nowM: 60,
+  farSec: 30,            // seconds of warning for the first call
+  nearSec: 14,           //   "" the set-up call — brake and pick your line
+  nowSec: 3,             //   "" the call at the junction
+  windowFwdSec: 25,      // search at least this many seconds of road ahead
   chainM: 400,           // announce the next-but-one if it is this close
+  chainSec: 12,          //   "" or this many seconds, whichever is further
   longLegM: 4000,        // "continue for N miles" when a leg is at least this long
   arriveM: 40,
   speakBends: true,
@@ -136,6 +143,7 @@ export class Navigator {
     this.curIdx = -1;           // index of the maneuver we are currently heading to
     this.passedIdx = 0;         // maneuvers before this one are done with
     this._lastD = null;         // previous fix's distance, to size the at-the-turn window
+    this.speedAvg = null;       // smoothed speed, m/s, for timing the prompts
     this.arrived = false;
     this.crossTrack = 0;
     this.speed = 0;
@@ -190,14 +198,18 @@ export class Navigator {
     const t = fix.t == null ? Date.now() : fix.t;
     const heading = (fix.heading == null || Number.isNaN(fix.heading)) ? null : fix.heading;
     const speed = (fix.speed == null || Number.isNaN(fix.speed)) ? null : fix.speed;
-    if (speed != null) this.speed = speed;
+    if (speed != null) {
+      this.speed = speed;
+      this.speedAvg = this.speedAvg == null ? speed : this.speedAvg * 0.7 + speed * 0.3;
+    }
     const events = [];
 
     let match, relocated = false;
     if (this.d == null) {
       match = this._search(pos, 0, rt.total, null, heading, speed, 'earliest'); // first fix
     } else {
-      match = this._search(pos, this.d - o.windowBack, this.d + o.windowFwd, this.d, heading, speed);
+      const fwd = Math.max(o.windowFwd, (this.speedAvg || 0) * o.windowFwdSec);
+      match = this._search(pos, this.d - o.windowBack, this.d + fwd, this.d, heading, speed);
       // Lost the thread for several fixes running? Only then look along the whole route,
       // and prefer a match near where we already were — a one-off bad fix must never
       // teleport us to the matching stretch of road on the way home.
@@ -290,13 +302,17 @@ export class Navigator {
     const wantsNow  = man.kind !== 'bend';
     const lastId    = wantsNow ? 'now' : 'near';
 
+    const v = this.speedAvg || 0;
+    const farM  = Math.max(o.farM,  v * o.farSec);
+    const nearM = Math.max(o.nearM, v * o.nearSec);
+
     // Moving on to a new maneuver: drop any early prompt we are already too close to
     // use — but never the maneuver's last prompt, or it would pass in silence.
     if (idx !== this.curIdx) {
       this.curIdx = idx;
       const s = this._firedSet(idx);
-      if (dist < o.farM * 0.9 && lastId !== 'far') s.add('far');
-      if (dist < o.nearM * 0.9 && lastId !== 'near') s.add('near');
+      if (dist < farM * 0.9 && lastId !== 'far') s.add('far');
+      if (dist < nearM * 0.9 && lastId !== 'near') s.add('near');
       // Long quiet leg ahead? Say so once, shortly after the previous maneuver.
       // The road named is the one we are riding now, not the one we turn onto next.
       const prevD = idx > 0 ? mans[idx - 1].d : 0;
@@ -318,7 +334,7 @@ export class Navigator {
     if (man.kind === 'bend' && !o.speakBends) return;
 
     if (man.kind === 'finish') {
-      if (!s.has('far') && dist <= o.farM) { s.add('far'); events.push({ id: 'fin-far', priority: 1, text: 'The finish is ' + distancePhrase(dist) + ' ahead.' }); }
+      if (!s.has('far') && dist <= farM) { s.add('far'); events.push({ id: 'fin-far', priority: 1, text: 'The finish is ' + distancePhrase(dist) + ' ahead.' }); }
       if (!s.has('now') && dist <= o.arriveM) { s.add('now'); this.arrived = true; events.push({ id: 'fin', priority: 2, text: man.voice }); }
       return;
     }
@@ -326,7 +342,7 @@ export class Navigator {
     // Tack the next maneuver onto whichever prompt is the last one for this maneuver.
     const chain = () => {
       const nxt = mans[idx + 1];
-      return (nxt && nxt.kind !== 'finish' && nxt.d - man.d <= o.chainM)
+      return (nxt && nxt.kind !== 'finish' && nxt.d - man.d <= Math.max(o.chainM, v * o.chainSec))
         ? ' Then ' + lower(nxt.voice) + '.' : '';
     };
 
@@ -334,14 +350,14 @@ export class Navigator {
     // at-the-turn window so a single long jump cannot skip the prompt entirely.
     const jump = this._lastD == null ? 0 : Math.max(0, this.d - this._lastD);
     this._lastD = this.d;
-    const nowM = Math.max(o.nowM, jump * 1.3);
+    const nowM = Math.max(o.nowM, v * o.nowSec, jump * 1.3);
 
-    if (wantsFar && !s.has('far') && dist <= o.farM) {
+    if (wantsFar && !s.has('far') && dist <= farM) {
       s.add('far');
       events.push({ id: 'far', priority: 1,
         text: 'In ' + distancePhrase(dist) + ', ' + lower(man.voice) + '.' });
     }
-    if (wantsNear && !s.has('near') && dist <= Math.max(o.nearM, nowM)) {
+    if (wantsNear && !s.has('near') && dist <= Math.max(nearM, nowM)) {
       s.add('near');
       events.push({ id: 'near', priority: 1,
         text: 'In ' + distancePhrase(dist) + ', ' + lower(man.voice) + '.' + (lastId === 'near' ? chain() : '') });

@@ -11,7 +11,9 @@ up Sugarloaf Mountain, which normal routers refuse to reproduce.
 ## What it does
 
 - Follows your GPS position along a fixed route and works out how far you are along it
-- Speaks each turn at half a mile, 250 m and at the junction, through a Bluetooth helmet headset
+- Speaks each turn three times, through a Bluetooth helmet headset. The prompts are
+  timed, not spaced: roughly 30, 13 and 3 seconds before the junction, so a rider at
+  85 gets the same warning as one pottering at 35
 - Warns you when you leave the route, and tells you when you are back on it
 - Shows the next turn in large type, the one after it, speed, distance left and ETA
 - Keeps the screen awake while navigating
@@ -81,12 +83,25 @@ Three further rules keep it honest:
 ```bash
 node tests/run.mjs        # 33 checks on the engine, with simulated rides
 python3 tests/browser.py  # 26 checks driving the real app in a real browser
+node tests/speed.mjs      # warning times at 55-100 mph and 1 or 0.5 GPS fixes a second
 ```
 
 The engine tests ride the whole route at 1 Hz with GPS noise, crawl through the
 summit U-turn, miss a turn and come back, start cold from four different points,
 and survive 14 m noise with 35% of fixes dropped. The browser tests run the actual
 page in Chromium with a mocked GPS and assert on what the app would have spoken.
+
+## Speed
+
+`tests/speed.mjs` rides the whole loop at 55, 70, 80, 90 and 100 mph, with GPS
+updating once a second and again only once every two seconds, and reports how much
+warning each turn got. Every turn is announced at every speed tested — nothing is
+skipped, because the at-the-turn window widens with however far the last fix jumped.
+
+Because the prompt distances scale with speed, the set-up call lands about 13 seconds
+before the junction whether you are doing 55 or 100. Fixed distances do not behave
+that way: at a flat 250 m the same call shrinks from 10 seconds to 5 as you speed up,
+which is the wrong way round.
 
 ## Credits
 
