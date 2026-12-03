@@ -128,8 +128,13 @@ try:
         print('\n=== D. Leaving the route ===')
         page.evaluate('window.__said = []')
         lat, lon = at(85000)
-        for k in range(1, 13):                     # ride 400 m off the road
-            ctx.set_geolocation({'latitude': lat + k * 0.0003, 'longitude': lon + k * 0.0003, 'accuracy': 8})
+        # ride off down a curving side road, not a straight diagonal
+        detour = []
+        for k in range(1, 15):
+            a = k / 14.0
+            detour.append((lat + 0.0032 * a, lon + 0.0026 * math.sin(a * 2.2)))
+        for la, lo in detour:
+            ctx.set_geolocation({'latitude': la, 'longitude': lo, 'accuracy': 8})
             page.wait_for_timeout(150)
         said_off = said()
         print('        heard:', ' | '.join(said_off))
@@ -137,10 +142,15 @@ try:
         check('off-route banner visible', page.is_visible('#banner') and
               'Off route' in page.inner_text('#banner'))
         bantxt = page.inner_text('#banner')
-        check('banner gives distance and direction back to the route',
-              any(u in bantxt for u in ('ft', 'mi')) and
-              any(w in bantxt for w in ('north', 'south', 'east', 'west')), bantxt)
-        check('a line back to the route is drawn',
+        check('banner tells you to follow the line back, with a distance',
+              'dashed line' in bantxt and any(u in bantxt for u in ('ft', 'mi')), bantxt)
+        dbg = page.evaluate('window.__dbg')
+        check('backtrack trail follows the road actually ridden, not a straight hop',
+              dbg and dbg.get('trailPts', 0) >= 6 and dbg.get('trailM', 0) > 150,
+              f"{dbg.get('trailPts')} points, {dbg.get('trailM')} m")
+        check('departure point recorded where the route was left',
+              dbg and dbg.get('depart') is not None, dbg.get('depart'))
+        check('a dashed trail is drawn on the map',
               page.evaluate("document.querySelectorAll('#map path[stroke-dasharray]').length") > 0)
         marker = page.evaluate("""() => {
             const el = document.querySelector('.me');
@@ -149,9 +159,11 @@ try:
         check('position marker is placed', marker is not None, marker)
         page.screenshot(path=f'{OUT}/4-offroute.png')
 
-        for k in range(12, -1, -1):                # come back
-            ctx.set_geolocation({'latitude': lat + k * 0.0003, 'longitude': lon + k * 0.0003, 'accuracy': 8})
+        for la, lo in reversed(detour):            # retrace the way we came
+            ctx.set_geolocation({'latitude': la, 'longitude': lo, 'accuracy': 8})
             page.wait_for_timeout(150)
+        ctx.set_geolocation({'latitude': lat, 'longitude': lon, 'accuracy': 8})
+        page.wait_for_timeout(400)
         said_back = page.evaluate('window.__said.slice()')
         check('confirmed back on route', any('back on route' in s.lower() for s in said_back))
         check('banner cleared', not page.is_visible('#banner'))

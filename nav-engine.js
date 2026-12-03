@@ -156,6 +156,18 @@ export class Navigator {
     this.nearestD = null;       // closest point on the route, even while off it
   }
 
+  /* After an excursion off the route, re-arm the prompts for everything still ahead.
+     A rider who overshot a junction and backtracked to it has already "had" that
+     prompt, and would otherwise arrive back at the turn to silence. */
+  _rearm() {
+    this.curIdx = -1;
+    this._pendingLeg = null;
+    const mans = this.route.maneuvers;
+    for (const i of [...this.fired.keys()]) {
+      if (mans[i] && mans[i].d > this.d - 15) this.fired.delete(i);
+    }
+  }
+
   _firedSet(i) {
     let s = this.fired.get(i);
     if (!s) { s = new Set(); this.fired.set(i, s); }
@@ -274,6 +286,8 @@ export class Navigator {
       this.badFixes = 0; this.goodFixes++;
       if (this.offRoute && match.dist < rejoinTol && this.goodFixes >= o.rejoinFixes) {
         this.offRoute = false;
+        this.d = Math.min(this.d, match.d);   // rejoined behind where we left: rewind
+        this._rearm();
         events.push({ id: 'on', priority: 2, text: 'Back on route.' });
       }
     }
@@ -291,6 +305,7 @@ export class Navigator {
       this.badFixes = 0;
       if (this.offRoute) {
         this.offRoute = false;
+        this._rearm();
         events.push({ id: 'on', priority: 2, text: 'Back on route.' });
       }
     }
@@ -359,8 +374,12 @@ export class Navigator {
       const road = this._pendingLeg.road;
       const left = this._pendingLeg.legTo - this.d;
       this._pendingLeg = null;
-      events.push({ id: 'leg', priority: 0,
-        text: 'Continue for ' + distancePhrase(left) + (road ? ' on ' + speakRoad(road) : '') + '.' });
+      // Only worth saying on a stretch that is still long. Re-arming after an
+      // excursion must not produce "continue for 50 feet".
+      if (left >= o.longLegM * 0.4) {
+        events.push({ id: 'leg', priority: 0,
+          text: 'Continue for ' + distancePhrase(left) + (road ? ' on ' + speakRoad(road) : '') + '.' });
+      }
     }
 
     const s = this._firedSet(idx);

@@ -108,16 +108,27 @@ Measured by riding the cases, not assumed:
 | Pull into a gas station 250 m off | Warns once, then stays quiet while you are parked |
 | Lose accuracy under trees (45 m) | No false warnings — the threshold follows the quality of the fix |
 
-It will not route you back. There is no "turn left in 200 feet to rejoin" because
-there is no router here, only a route being followed. What you get instead, the
-moment you go off:
+### Getting back on
+
+The moment you go off route:
 
 - your marker switches from the tidied position on the line to where you actually are;
-- a dashed red line is drawn from you to the nearest point on the route;
-- the banner reads e.g. "Off route — route is 0.4 mi south-west".
+- a dashed red line traces **the road you just rode**, from you back to the exact spot
+  you left the route, marked with a red dot;
+- the banner reads "Off route — follow the dashed line back, 0.6 mi".
 
-That is a straight line, not a set of directions. Roads may not go that way. It tells
-you where the route is and leaves the riding to you.
+The line is your own breadcrumb trail, not a straight line to the nearest tarmac. A
+straight line can cross a lake; the road you just came down cannot. Turn round, follow
+it, and it shortens as you retrace it.
+
+Rejoining at the departure point picks the ride up exactly where it stopped — and
+because the prompts are re-armed on rejoining, a junction you overshot is called out
+again as you reach it, rather than passing in silence because it was announced once
+already.
+
+It is still not a router: there is no "turn left in 200 feet to rejoin". If you would
+rather carry on and rejoin further along, that works too — the app picks you up
+wherever you meet the route again.
 
 ## Stopping and resuming
 

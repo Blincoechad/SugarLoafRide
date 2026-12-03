@@ -299,5 +299,34 @@ head('10. Parked off the route is not nagged');
   ok('reminds again once moving and still off route', nags2 >= 1, nags2 + ' reminders');
 }
 
+/* ---------------------------------------------------------------- 11 */
+head('11. Overshooting a junction and backtracking to it');
+{
+  const RAD = Math.PI / 180;
+  const off = (p, dx, dy) => [p[0] + dy / 110540, p[1] + dx / (111320 * Math.cos(p[0] * RAD))];
+  const turn = route.maneuvers.find(m => m.d > 60000 && m.kind === 'turn');
+  const nav = new Navigator(route);
+  let t = 0; const heard = [];
+  const go = (p, v) => { const st = nav.update({ lat: p[0], lon: p[1], accuracy: 8, speed: v, heading: null, t: t++ * 1000 });
+                         for (const e of st.events) heard.push(e.text); return st; };
+  for (let d = turn.d - 900; d < turn.d - 20; d += 22) go(pointAt(route, d), 22);
+  const p0 = pointAt(route, turn.d - 10);
+  const hdg = route.segBrg[Math.max(0, route.points.findIndex((_, k) => route.cum[k] > turn.d) - 2)];
+  const th = hdg * RAD;
+  heard.length = 0;
+  for (let s2 = 22; s2 <= 800; s2 += 22) go(off(p0, Math.sin(th) * s2, Math.cos(th) * s2), 22);
+  ok('warns after overshooting the junction', heard.some(h => /off route/i.test(h)));
+  for (let s2 = 800; s2 >= 0; s2 -= 22) go(off(p0, Math.sin(th) * s2, Math.cos(th) * s2), 22);
+  let st; for (let i = 0; i < 4; i++) st = go(pointAt(route, turn.d - 30), 2);
+  ok('confirms back on route', heard.some(h => /back on route/i.test(h)));
+  ok('calls the missed turn again on arriving back at it',
+     heard.filter(h => h.includes(turn.text)).length >= 1,
+     heard.slice(-4).join(' | '));
+  ok('no nonsense "continue for 50 feet" after re-arming',
+     !heard.some(h => /Continue for \d+ feet/i.test(h)), heard.filter(h => /Continue for/.test(h)).join(' | '));
+  ok('the ride carries on from the junction', st.next && st.next.d >= turn.d,
+     st.next ? st.next.text : 'none');
+}
+
 console.log('\n' + (fail ? 'FAILED' : 'ALL PASSED') + ' — ' + pass + ' passed, ' + fail + ' failed\n');
 process.exit(fail ? 1 : 0);

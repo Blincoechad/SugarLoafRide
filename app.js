@@ -1,4 +1,4 @@
-import { buildRoute, Navigator, distanceLabel, pointAt, haversine, segIndexAt, bearing }
+import { buildRoute, Navigator, distanceLabel, pointAt, haversine, segIndexAt }
   from './nav-engine.js';
 
 const $ = (id) => document.getElementById(id);
@@ -136,27 +136,62 @@ function initMap() {
   map.on('dragstart', () => { following = false; });
 }
 
-let backLine = null, backDot = null, zoomedIn = false;
-const POINTS = ['north','north-east','east','south-east','south','south-west','west','north-west'];
-function compass(from, to) { return POINTS[Math.round(bearing(from, to) / 45) % 8]; }
+let backLine = null, departDot = null, zoomedIn = false;
+let trail = [], departPoint = null, recent = [];
 
-/* While off the route, draw the shortest line back to it. It is a straight line, not
-   a set of directions — there is no router here — but it beats a frozen marker. */
-function drawWayBack(st) {
-  const show = st.offRoute && st.pos && st.nearest;
-  if (!show) {
-    if (backLine) { map.removeLayer(backLine); backLine = null; }
-    if (backDot) { map.removeLayer(backDot); backDot = null; }
+/* The breadcrumb trail back to the route.
+
+   Not a straight line to the nearest tarmac — that can cross a lake. This is the
+   road you actually just rode, so turning round and following it is guaranteed to
+   work. It ends at the exact spot you left the route, which is where the engine has
+   been holding your position, so rejoining there carries straight on. */
+function trailLength() {
+  let m = 0;
+  for (let i = 1; i < trail.length; i++) m += haversine(trail[i - 1], trail[i]);
+  return m;
+}
+
+function updateTrail(st) {
+  if (!st.offRoute) {
+    if (trail.length) {
+      trail = []; departPoint = null;
+      if (backLine) { map.removeLayer(backLine); backLine = null; }
+      if (departDot) { map.removeLayer(departDot); departDot = null; }
+    }
+    if (st.pos) { recent.push(st.pos); if (recent.length > 10) recent.shift(); }
     return;
   }
-  const pair = [st.pos, st.nearest];
-  if (!backLine) {
-    backLine = L.polyline(pair, { color: '#ff4d4f', weight: 4, dashArray: '10 8', opacity: .95 }).addTo(map);
-    backDot = L.circleMarker(st.nearest, { radius: 7, color: '#0b0f14', weight: 2,
-      fillColor: '#ff4d4f', fillOpacity: 1 }).addTo(map);
+  if (!st.pos) return;
+
+  if (!departPoint) {
+    // st.snapped is frozen at the last spot we were genuinely on the route: the
+    // departure point. Seed with the recent fixes, since the warning comes a few
+    // seconds after actually leaving.
+    departPoint = st.snapped || st.pos;
+    // Only seed with recent fixes that are actually near the departure point. After a
+    // long gap in fixes the buffer can hold somewhere miles away, and stitching that
+    // in would draw a line across country.
+    const seed = recent.slice(-6).filter(p => haversine(p, departPoint) < 400);
+    trail = [departPoint, ...seed, st.pos];
   } else {
-    backLine.setLatLngs(pair);
-    backDot.setLatLng(st.nearest);
+    // Retracing? Cut the trail back to the point we have returned to, so the line
+    // always reads "from here back to where you left".
+    let rejoinIdx = -1;
+    for (let i = 0; i < trail.length - 4; i++) {
+      if (haversine(st.pos, trail[i]) < 30) { rejoinIdx = i; break; }
+    }
+    if (rejoinIdx >= 0) trail = trail.slice(0, rejoinIdx + 1);
+    else if (haversine(st.pos, trail[trail.length - 1]) > 12) trail.push(st.pos);
+  }
+
+  const pts = [st.pos, ...[...trail].reverse()];
+  if (!backLine) {
+    backLine = L.polyline(pts, { color: '#ff4d4f', weight: 5, dashArray: '12 9', opacity: .95 }).addTo(map);
+    departDot = L.circleMarker(departPoint, { radius: 8, color: '#fff', weight: 3,
+      fillColor: '#ff4d4f', fillOpacity: 1 }).addTo(map).bindPopup('You left the route here');
+  } else {
+    backLine.setLatLngs(pts);
+    departDot.setLatLng(departPoint);
   }
 }
 
@@ -172,7 +207,9 @@ function placeMe(pt, heading) {
 /* ------------------------------------------------------------------ render */
 function render(st) {
   lastState = st;
-  window.__dbg = { d: st.d, idx: st.nextIndex, to: st.distToNext, off: st.offRoute, ct: st.crossTrack };
+  window.__dbg = { d: st.d, idx: st.nextIndex, to: st.distToNext, off: st.offRoute,
+                   ct: st.crossTrack, trailPts: trail.length, trailM: Math.round(trailLength()),
+                   depart: departPoint ? [+departPoint[0].toFixed(5), +departPoint[1].toFixed(5)] : null };
   const man = st.next;
 
   $('arrow').innerHTML = arrowFor(man);
@@ -204,8 +241,10 @@ function render(st) {
   const banner = $('banner');
   if (st.offRoute) {
     banner.className = 'banner';
-    const dir = (st.pos && st.nearest) ? ' ' + compass(st.pos, st.nearest) : '';
-    banner.textContent = `Off route — route is ${distanceLabel(st.crossTrack)}${dir}`;
+    const back = trailLength();
+    banner.textContent = back > 40
+      ? `Off route — follow the dashed line back, ${distanceLabel(back)}`
+      : `Off route — ${distanceLabel(st.crossTrack)} from the route`;
   } else if (st.arrived) {
     banner.className = 'banner warn';
     banner.textContent = 'You made it — 94 miles done';
@@ -217,7 +256,7 @@ function render(st) {
   // actually are — a marker glued to the route is worse than useless out here.
   const me = (st.offRoute && st.pos) ? st.pos : st.snapped;
   if (me) placeMe(me, st.heading);
-  drawWayBack(st);
+  updateTrail(st);
   for (const e of st.events) say(e.text, e.priority);
 
   if (st.arrived) clearProgress(); else saveProgress(st.d);
@@ -342,6 +381,9 @@ function stopAll() {
   if (demoTimer) { clearInterval(demoTimer); demoTimer = null; }
   $('btn-skip')?.remove();
   demoMode = false; startWarnDone = false; speeds = []; prevFix = null; zoomedIn = false;
+  trail = []; departPoint = null; recent = [];
+  if (backLine) { map.removeLayer(backLine); backLine = null; }
+  if (departDot) { map.removeLayer(departDot); departDot = null; }
   try { speechSynthesis.cancel(); } catch {}
   wakeLock?.release?.().catch(() => {});
   wakeLock = null;
