@@ -275,5 +275,29 @@ head('9. Stopping for fuel and picking the ride back up');
      ev.map(e => e.text).join(' | ').slice(0, 120));
 }
 
+/* ---------------------------------------------------------------- 10 */
+head('10. Parked off the route is not nagged');
+{
+  const nav = new Navigator(route);
+  ride(nav, { startD: 40000, endD: 41000, cruise: 20, noise: 4, seed: 21 });
+  const g = pointAt(route, 41000);
+  const spot = [g[0] + 0.0022, g[1] + 0.0008];     // ~260 m off, e.g. a gas station
+  let t = 1e5, nags = 0, firstWarn = 0;
+  for (let i = 0; i < 240; i++) {                   // four minutes parked
+    const st = nav.update({ lat: spot[0], lon: spot[1], accuracy: 8, speed: 0, heading: null, t: t += 1000 });
+    for (const e of st.events) { if (e.id === 'off') firstWarn++; if (e.id === 'off-again') nags++; }
+  }
+  ok('warned once on leaving the route', firstWarn === 1, firstWarn + ' warnings');
+  ok('not nagged while parked', nags === 0, nags + ' repeats over 4 minutes');
+
+  // but once rolling again and still off route, it does remind
+  let nags2 = 0;
+  for (let i = 0; i < 40; i++) {
+    const st = nav.update({ lat: spot[0] + i * 1e-4, lon: spot[1], accuracy: 8, speed: 14, heading: 0, t: t += 1000 });
+    for (const e of st.events) if (e.id === 'off-again') nags2++;
+  }
+  ok('reminds again once moving and still off route', nags2 >= 1, nags2 + ' reminders');
+}
+
 console.log('\n' + (fail ? 'FAILED' : 'ALL PASSED') + ' — ' + pass + ' passed, ' + fail + ' failed\n');
 process.exit(fail ? 1 : 0);

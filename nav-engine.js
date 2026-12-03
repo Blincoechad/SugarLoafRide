@@ -102,6 +102,7 @@ export const DEFAULTS = {
   longLegM: 4000,        // "continue for N miles" when a leg is at least this long
   arriveM: 40,
   speakBends: true,
+  movingMps: 2,          // below this we treat the bike as stopped
   resumeFrom: null,      // mile-marker hint (metres) from a previous session, if any
 };
 
@@ -259,7 +260,10 @@ export class Navigator {
         this.offRoute = true;
         this.lastOffAnnounce = t;
         events.push({ id: 'off', priority: 2, text: 'Off route. Make a U-turn when it is safe.' });
-      } else if (this.offRoute && t - this.lastOffAnnounce > 30000) {
+      } else if (this.offRoute && t - this.lastOffAnnounce > 30000
+                 && (this.speedAvg == null || this.speedAvg > o.movingMps)) {
+        // Only nag a rider who is actually moving. Someone parked at a gas station
+        // 200 m off the route knows perfectly well where they are.
         this.lastOffAnnounce = t;
         events.push({ id: 'off-again', priority: 1,
           text: 'Still off route. The route is ' + distancePhrase(match.dist) + ' away.' });

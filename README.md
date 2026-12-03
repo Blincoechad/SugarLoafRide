@@ -14,7 +14,9 @@ up Sugarloaf Mountain, which normal routers refuse to reproduce.
 - Speaks each turn three times, through a Bluetooth helmet headset. The prompts are
   timed, not spaced: roughly 30, 13 and 3 seconds before the junction, so a rider at
   85 gets the same warning as one pottering at 35
-- Warns you when you leave the route, and tells you when you are back on it
+- Warns you when you leave the route, repeats every 30 s while you are still moving,
+  and tells you when you are back on. It does not reroute: it follows one fixed route
+  and shows you where it is
 - Shows the next turn in large type, the one after it, speed, distance left and ETA
 - Keeps the screen awake while navigating
 - Works offline once the app and map tiles are cached
@@ -92,6 +94,23 @@ The engine tests ride the whole route at 1 Hz with GPS noise, crawl through the
 summit U-turn, miss a turn and come back, start cold from four different points,
 and survive 14 m noise with 35% of fixes dropped. The browser tests run the actual
 page in Chromium with a mocked GPS and assert on what the app would have spoken.
+
+## Going off course
+
+Measured by riding the cases, not assumed:
+
+| What you do | What the app does |
+| --- | --- |
+| Miss a turn and carry straight on | "Off route. Make a U-turn when it is safe." about 6 s / 130 m past the turn |
+| Stay off it | Repeats every 30 s with the distance back, but only while you are moving |
+| Turn round and come back | "Back on route", then the turn you missed is announced again |
+| Detour round a closure and rejoin further along | Picks you up at the point you rejoined and carries on from there |
+| Pull into a gas station 250 m off | Warns once, then stays quiet while you are parked |
+| Lose accuracy under trees (45 m) | No false warnings — the threshold follows the quality of the fix |
+
+It will not route you back. There is no "turn left in 200 feet to rejoin" because
+there is no router here, only a route being followed. The map shows the line and the
+banner shows how far away it is; getting back to it is yours to judge.
 
 ## Stopping and resuming
 
