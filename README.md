@@ -1,0 +1,95 @@
+# Sugarloaf Twisty — Ride Nav
+
+A phone web app (PWA) that gives spoken turn-by-turn directions along one fixed
+motorcycle route: the 94-mile Sugarloaf Twisty loop out of Lakeland, Florida,
+converted from a calimoto ride.
+
+Unlike the Google Maps workaround of splitting the ride into four separate
+routes, this follows the whole loop in one go — including the out-and-back
+up Sugarloaf Mountain, which normal routers refuse to reproduce.
+
+## What it does
+
+- Follows your GPS position along a fixed route and works out how far you are along it
+- Speaks each turn at half a mile, 250 m and at the junction, through a Bluetooth helmet headset
+- Warns you when you leave the route, and tells you when you are back on it
+- Shows the next turn in large type, the one after it, speed, distance left and ETA
+- Keeps the screen awake while navigating
+- Works offline once the app and map tiles are cached
+- Has a practice mode that replays the ride at 6× speed with no GPS, so you can hear the prompts at home
+
+## Running it
+
+It needs to be served over HTTPS (or `localhost`) — browsers refuse GPS otherwise.
+
+**GitHub Pages**
+
+1. Create a repo and copy this folder's contents into it.
+2. Settings → Pages → Source: `main`, folder `/ (root)`.
+3. Open the published `https://<user>.github.io/<repo>/` on your phone.
+
+**Locally**
+
+```bash
+cd sugarloaf-nav
+python3 -m http.server 8000
+# then open http://localhost:8000
+```
+
+## Before a ride
+
+1. Open the page, tap **Before you ride → Save map for offline** while you have signal.
+2. Add it to your home screen (iPhone: Share → Add to Home Screen) so it opens full screen.
+3. Pair your helmet headset *before* tapping Start.
+4. Mount the phone, plug in power, and leave the screen on — if the phone locks,
+   iOS and Android stop giving the browser GPS and the prompts stop.
+
+## Files
+
+| File | What it is |
+| --- | --- |
+| `index.html` | Markup for the start screen and the navigation screen |
+| `app.css` | Styling, dark theme, large touch targets |
+| `app.js` | GPS handling, voice, Leaflet map, wake lock, offline tiles, practice mode |
+| `nav-engine.js` | The route-following logic. No DOM, no browser APIs — pure and testable |
+| `route.json` | 536 route points plus 35 maneuvers with spoken instructions |
+| `sw.js` | Service worker: app cached first, map tiles cached as seen |
+| `manifest.webmanifest` | Makes it installable to the home screen |
+| `vendor/` | Leaflet 1.9.4, bundled so the app works with no network |
+
+## How the route following works
+
+`nav-engine.js` keeps one number: how far along the route you are, in metres.
+Each GPS fix is projected onto the route line, searching only a window from 80 m
+behind to 700 m ahead of where you were. That window is what makes the Sugarloaf
+out-and-back work — the road up and the road down are the same tarmac, so a plain
+nearest-point search would snap you onto the wrong leg and the app would think you
+had already come down.
+
+Three further rules keep it honest:
+
+- Going backwards is penalised, so GPS wander cannot make you appear to reverse.
+- Facing the wrong way along a segment is penalised, which separates the two legs
+  of an out-and-back when your heading is known.
+- The app only re-locates you elsewhere on the route after several bad fixes in a
+  row *and* only onto a point you are genuinely sitting on (within 25 m). Without
+  that, one wild fix near the homeward leg of Rockridge Road would teleport you
+  85 miles down the route — this really happened during testing.
+
+## Tests
+
+```bash
+node tests/run.mjs        # 33 checks on the engine, with simulated rides
+python3 tests/browser.py  # 26 checks driving the real app in a real browser
+```
+
+The engine tests ride the whole route at 1 Hz with GPS noise, crawl through the
+summit U-turn, miss a turn and come back, start cold from four different points,
+and survive 14 m noise with 35% of fixes dropped. The browser tests run the actual
+page in Chromium with a mocked GPS and assert on what the app would have spoken.
+
+## Credits
+
+Route from calimoto. Map data © OpenStreetMap contributors. Road names for the
+spoken instructions come from OpenStreetMap via the Overpass API. Map rendering
+by Leaflet.

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<title>Sugarloaf Twisty — Ride Nav</title>
+<meta name="theme-color" content="#0b0f14">
+<meta name="description" content="Turn-by-turn voice navigation for the Sugarloaf Twisty motorcycle loop.">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Ride Nav">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<!-- ============ start screen ============ -->
+<section id="splash" class="splash">
+  <div class="splash-inner">
+    <div class="badge">94 mi loop · 21 turns</div>
+    <h1>Sugarloaf Twisty</h1>
+    <p class="sub">Lakeland → Green Pond → Sugarloaf Mountain → Clermont → home</p>
+
+    <button id="btn-start" class="big go">Start ride</button>
+
+    <div class="row">
+      <button id="btn-demo" class="big ghost">Practice run</button>
+      <button id="btn-resume" class="big ghost">Join mid-route</button>
+    </div>
+
+    <ul class="checklist" id="checklist">
+      <li data-k="https">Secure connection</li>
+      <li data-k="geo">Location available</li>
+      <li data-k="voice">Voice available</li>
+      <li data-k="wake">Screen can stay awake</li>
+      <li data-k="offline">Saved for offline use</li>
+    </ul>
+
+    <details class="tips">
+      <summary>Before you ride</summary>
+      <ol>
+        <li>Mount the phone and plug in power — GPS and a lit screen drain a battery fast.</li>
+        <li>Pair your helmet headset <em>before</em> tapping Start so prompts go to your ears.</li>
+        <li>Tap <strong>Save map for offline</strong> below while you still have signal.</li>
+        <li>Leave the screen on. If the phone locks, iPhone and Android stop sending GPS to the browser and prompts stop.</li>
+        <li>Try <strong>Practice run</strong> once at home so you know what the prompts sound like.</li>
+      </ol>
+      <button id="btn-tiles" class="big ghost">Save map for offline</button>
+      <div id="tile-progress" class="tile-progress"></div>
+    </details>
+  </div>
+</section>
+
+<!-- ============ navigation screen ============ -->
+<main id="nav" class="nav hidden">
+
+  <div id="banner" class="banner hidden"></div>
+
+  <section class="card" id="card">
+    <div class="card-main">
+      <div class="arrow" id="arrow"></div>
+      <div class="card-text">
+        <div class="dist" id="dist">—</div>
+        <div class="instr" id="instr">Getting your location…</div>
+      </div>
+    </div>
+    <div class="then" id="then"></div>
+    <div class="bar"><div class="bar-fill" id="bar-fill"></div></div>
+  </section>
+
+  <div id="map"></div>
+
+  <section class="stats">
+    <div class="stat"><b id="s-speed">0</b><span>mph</span></div>
+    <div class="stat"><b id="s-left">—</b><span>to go</span></div>
+    <div class="stat"><b id="s-eta">—</b><span>arrive</span></div>
+    <div class="stat gps" id="s-gps"><b>—</b><span>gps</span></div>
+  </section>
+
+  <nav class="toolbar">
+    <button id="btn-mute" class="tool" aria-pressed="false">Voice on</button>
+    <button id="btn-center" class="tool">Recenter</button>
+    <button id="btn-repeat" class="tool">Repeat</button>
+    <button id="btn-stop" class="tool danger">Stop</button>
+  </nav>
+</main>
+
+<div id="toast" class="toast"></div>
+
+<script src="vendor/leaflet.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
