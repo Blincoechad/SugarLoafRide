@@ -82,8 +82,13 @@ export function headingChange(dense, win = 8) {
 const SKIP = new Set(['path', 'footway', 'cycleway', 'bridleway', 'steps',
                       'construction', 'proposed', 'platform']);
 
-export function overpassQuery(pts, radius = 45, every = 2) {
-  const coords = pts.filter((_, i) => i % every === 0)
+/* Sample the route by distance, not by vertex. Simplification leaves very few
+   vertices along a straight, so asking around those alone misses every road that
+   joins in the middle of one — which is how a real junction gets mistaken for a
+   bend and announced as "sharp left" instead of "turn left onto CR 561". */
+export function overpassQuery(pts, radius = 50, spacing = 100) {
+  const cum = cumulative(pts);
+  const coords = resample(pts, cum, spacing)
     .map(p => p[0].toFixed(5) + ',' + p[1].toFixed(5)).join(',');
   return `[out:json][timeout:300];way(around:${radius},${coords})` +
     `["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|` +
