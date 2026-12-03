@@ -136,6 +136,17 @@ try:
         check('warned that we are off route', any('off route' in s.lower() for s in said_off), said_off)
         check('off-route banner visible', page.is_visible('#banner') and
               'Off route' in page.inner_text('#banner'))
+        bantxt = page.inner_text('#banner')
+        check('banner gives distance and direction back to the route',
+              any(u in bantxt for u in ('ft', 'mi')) and
+              any(w in bantxt for w in ('north', 'south', 'east', 'west')), bantxt)
+        check('a line back to the route is drawn',
+              page.evaluate("document.querySelectorAll('#map path[stroke-dasharray]').length") > 0)
+        marker = page.evaluate("""() => {
+            const el = document.querySelector('.me');
+            const m = el && el.style.transform.match(/translate3d\\((-?[\\d.]+)px, (-?[\\d.]+)px/);
+            return m ? [parseFloat(m[1]), parseFloat(m[2])] : null; }""")
+        check('position marker is placed', marker is not None, marker)
         page.screenshot(path=f'{OUT}/4-offroute.png')
 
         for k in range(12, -1, -1):                # come back
@@ -144,6 +155,8 @@ try:
         said_back = page.evaluate('window.__said.slice()')
         check('confirmed back on route', any('back on route' in s.lower() for s in said_back))
         check('banner cleared', not page.is_visible('#banner'))
+        check('line back to the route removed once rejoined',
+              page.evaluate("document.querySelectorAll('#map path[stroke-dasharray]').length") == 0)
 
         print('\n=== E. Controls ===')
         page.click('#btn-mute')

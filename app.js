@@ -1,4 +1,4 @@
-import { buildRoute, Navigator, distanceLabel, pointAt, haversine, segIndexAt }
+import { buildRoute, Navigator, distanceLabel, pointAt, haversine, segIndexAt, bearing }
   from './nav-engine.js';
 
 const $ = (id) => document.getElementById(id);
@@ -136,7 +136,30 @@ function initMap() {
   map.on('dragstart', () => { following = false; });
 }
 
-let zoomedIn = false;
+let backLine = null, backDot = null, zoomedIn = false;
+const POINTS = ['north','north-east','east','south-east','south','south-west','west','north-west'];
+function compass(from, to) { return POINTS[Math.round(bearing(from, to) / 45) % 8]; }
+
+/* While off the route, draw the shortest line back to it. It is a straight line, not
+   a set of directions — there is no router here — but it beats a frozen marker. */
+function drawWayBack(st) {
+  const show = st.offRoute && st.pos && st.nearest;
+  if (!show) {
+    if (backLine) { map.removeLayer(backLine); backLine = null; }
+    if (backDot) { map.removeLayer(backDot); backDot = null; }
+    return;
+  }
+  const pair = [st.pos, st.nearest];
+  if (!backLine) {
+    backLine = L.polyline(pair, { color: '#ff4d4f', weight: 4, dashArray: '10 8', opacity: .95 }).addTo(map);
+    backDot = L.circleMarker(st.nearest, { radius: 7, color: '#0b0f14', weight: 2,
+      fillColor: '#ff4d4f', fillOpacity: 1 }).addTo(map);
+  } else {
+    backLine.setLatLngs(pair);
+    backDot.setLatLng(st.nearest);
+  }
+}
+
 function placeMe(pt, heading) {
   if (!meMarker) return;
   meMarker.setLatLng(pt);
@@ -181,7 +204,8 @@ function render(st) {
   const banner = $('banner');
   if (st.offRoute) {
     banner.className = 'banner';
-    banner.textContent = `Off route — ${distanceLabel(st.crossTrack)} from the line`;
+    const dir = (st.pos && st.nearest) ? ' ' + compass(st.pos, st.nearest) : '';
+    banner.textContent = `Off route — route is ${distanceLabel(st.crossTrack)}${dir}`;
   } else if (st.arrived) {
     banner.className = 'banner warn';
     banner.textContent = 'You made it — 94 miles done';
@@ -189,7 +213,11 @@ function render(st) {
     banner.className = 'banner hidden';
   }
 
-  if (st.snapped) placeMe(st.snapped, st.heading);
+  // On the route, show the tidied position on the line. Off it, show where you
+  // actually are — a marker glued to the route is worse than useless out here.
+  const me = (st.offRoute && st.pos) ? st.pos : st.snapped;
+  if (me) placeMe(me, st.heading);
+  drawWayBack(st);
   for (const e of st.events) say(e.text, e.priority);
 
   if (st.arrived) clearProgress(); else saveProgress(st.d);
@@ -231,6 +259,7 @@ function onFix(coords, ts) {
   });
   st.heading = heading;
   st.speed = speed || 0;
+  st.pos = [coords.latitude, coords.longitude];
 
   const acc = coords.accuracy || 99;
   const g = $('s-gps');

@@ -153,6 +153,7 @@ export class Navigator {
     this.arrived = false;
     this.crossTrack = 0;
     this.speed = 0;
+    this.nearestD = null;       // closest point on the route, even while off it
   }
 
   _firedSet(i) {
@@ -247,6 +248,7 @@ export class Navigator {
     if (!match) return this._state(events, t);
 
     this.crossTrack = match.dist;
+    this.nearestD = match.d;    // tracked even when we refuse to move onto it
 
     // A phone reporting 60 m accuracy under trees should not be called off-route for
     // being 55 m from the line, so the tolerance follows the quality of the fix.
@@ -407,6 +409,7 @@ export class Navigator {
     return {
       d: this.d,
       snapped: this.d == null ? null : pointAt(rt, this.d),
+      nearest: this.nearestD == null ? null : pointAt(rt, this.nearestD),
       crossTrack: this.crossTrack,
       offRoute: this.offRoute,
       arrived: this.arrived,

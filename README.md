@@ -109,8 +109,15 @@ Measured by riding the cases, not assumed:
 | Lose accuracy under trees (45 m) | No false warnings — the threshold follows the quality of the fix |
 
 It will not route you back. There is no "turn left in 200 feet to rejoin" because
-there is no router here, only a route being followed. The map shows the line and the
-banner shows how far away it is; getting back to it is yours to judge.
+there is no router here, only a route being followed. What you get instead, the
+moment you go off:
+
+- your marker switches from the tidied position on the line to where you actually are;
+- a dashed red line is drawn from you to the nearest point on the route;
+- the banner reads e.g. "Off route — route is 0.4 mi south-west".
+
+That is a straight line, not a set of directions. Roads may not go that way. It tells
+you where the route is and leaves the riding to you.
 
 ## Stopping and resuming
 
