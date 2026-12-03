@@ -3,7 +3,7 @@
 const SHELL = 'shell-v1';
 const TILES = 'tiles-v1';
 const FILES = [
-  './', 'index.html', 'app.css', 'app.js', 'nav-engine.js', 'route.json',
+  './', 'index.html', 'app.css', 'app.js', 'nav-engine.js', 'routes/index.json',
   'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
   'vendor/leaflet.js', 'vendor/leaflet.css',
   'vendor/images/marker-icon.png', 'vendor/images/marker-icon-2x.png',
@@ -11,9 +11,14 @@ const FILES = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(SHELL)
-    .then((c) => Promise.allSettled(FILES.map((f) => c.add(f))))
-    .then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(SHELL).then(async (c) => {
+    await Promise.allSettled(FILES.map((f) => c.add(f)));
+    // every route listed in the index, so they all work with no signal
+    try {
+      const idx = await (await fetch('routes/index.json')).json();
+      await Promise.allSettled(idx.map((r) => c.add('routes/' + r.file)));
+    } catch {}
+  }).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {

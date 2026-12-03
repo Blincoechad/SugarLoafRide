@@ -6,7 +6,7 @@ APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'shots')
 os.makedirs(OUT, exist_ok=True)
 
-route = json.load(open(f'{APP}/route.json'))
+route = json.load(open(f'{APP}/routes/sugarloaf-twisty.json'))
 pts = route['points']
 R = 6371008.8
 
@@ -27,6 +27,26 @@ def at(d):
         else: hi = m
     t = (d-cum[lo])/((cum[lo+1]-cum[lo]) or 1.0)
     return (pts[lo][0]+(pts[lo+1][0]-pts[lo][0])*t, pts[lo][1]+(pts[lo+1][1]-pts[lo][1])*t)
+
+# a throwaway second route, so the picker has something to pick between
+IDX = f'{APP}/routes/index.json'
+_orig_idx = open(IDX).read()
+_slice = {k: route[k] for k in ('points',)}
+_half = route['points'][:220]
+_len = sum(hav(_half[i - 1], _half[i]) for i in range(1, len(_half)))
+_tmp = {'name': 'Test Short Loop', 'slug': 'test-short-loop', 'source': 'test fixture',
+        'totalM': round(_len, 1), 'points': _half,
+        'maneuvers': [m for m in route['maneuvers'] if m['d'] < _len - 500] +
+                     [{'d': round(_len, 1), 'lat': _half[-1][0], 'lon': _half[-1][1], 'kind': 'finish',
+                       'dir': 'finish', 'angle': 0, 'road': '', 'text': 'You have arrived',
+                       'voice': 'You have arrived.'}]}
+_tmp_mi = round(_len / 1609.344, 1)
+json.dump(_tmp, open(f'{APP}/routes/test-short-loop.json', 'w'))
+_idx = json.loads(_orig_idx)
+_idx.append({'slug': 'test-short-loop', 'name': 'Test Short Loop',
+             'file': 'test-short-loop.json', 'miles': _tmp_mi,
+             'turns': len([m for m in _tmp['maneuvers'] if m['kind'] in ('turn', 'uturn')])})
+json.dump(_idx, open(IDX, 'w'), indent=2)
 
 srv = subprocess.Popen([sys.executable, '-m', 'http.server', '8777', '--bind', '127.0.0.1'],
                        cwd=APP, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -72,7 +92,7 @@ try:
 
         print('\n=== A. Start screen ===')
         check('page title loads', 'Sugarloaf' in page.title())
-        check('route summary shown from route.json', '94 mi loop' in page.inner_text('.badge').lower(),
+        check('route summary shown from the route index', '94 mi' in page.inner_text('.badge').lower(),
               page.inner_text('.badge'))
         check('location marked available', 'ok' in (page.get_attribute('li[data-k="geo"]', 'class') or ''))
         check('voice marked available', 'ok' in (page.get_attribute('li[data-k="voice"]', 'class') or ''))
@@ -229,7 +249,7 @@ try:
         mid = page.evaluate('window.__dbg')
         page.click('#btn-stop')
         page.wait_for_timeout(300)
-        saved = page.evaluate("JSON.parse(localStorage.getItem('sugarloaf-progress-v1') || 'null')")
+        saved = page.evaluate("JSON.parse(localStorage.getItem('sugarloaf-progress-v1:sugarloaf-twisty') || 'null')")
         # saves are throttled to one every 5 s, so it lands somewhere on the stretch
         # just ridden rather than exactly at the last fix
         check('progress saved while riding',
@@ -255,7 +275,7 @@ try:
 
         # the hard case: parked on Rockridge Road on the way home, which the route
         # also rides outbound at mile 8
-        page.evaluate("localStorage.setItem('sugarloaf-progress-v1', JSON.stringify({d:137900,t:Date.now()}))")
+        page.evaluate("localStorage.setItem('sugarloaf-progress-v1:sugarloaf-twisty', JSON.stringify({d:137900,t:Date.now()}))")
         page.reload(wait_until='networkidle')
         page.wait_for_timeout(600)
         check('offers to resume on the homeward leg', 'Resume at mile 85' in page.inner_text('#btn-start'),
@@ -274,9 +294,44 @@ try:
         page.click('#btn-stop'); page.wait_for_timeout(250)
         page.evaluate("localStorage.clear()")
 
+        print('\n=== J. More than one route ===')
+        page.evaluate("localStorage.clear()")
+        page.reload(wait_until='networkidle')
+        page.wait_for_timeout(700)
+        check('route picker appears when there is more than one route',
+              page.is_visible('#picker'))
+        names = page.evaluate("[...document.querySelectorAll('.route .nm')].map(e=>e.textContent)")
+        check('both routes listed', 'Sugarloaf Twisty' in names and 'Test Short Loop' in names, names)
+        check('one route is selected',
+              page.evaluate("document.querySelectorAll('.route[aria-pressed=\"true\"]').length") == 1)
+
+        page.click('.route[data-slug="test-short-loop"]')
+        page.wait_for_timeout(500)
+        check('switching route updates the heading', page.inner_text('h1') == 'Test Short Loop',
+              page.inner_text('h1'))
+        check('switching route updates the distance badge',
+              f'{round(_tmp_mi)} MI' in page.inner_text('.badge').upper(), page.inner_text('.badge'))
+
+        # progress is kept per route, so one ride does not resume into another
+        page.evaluate("localStorage.setItem('sugarloaf-progress-v1:sugarloaf-twisty', JSON.stringify({d:60000,t:Date.now()}))")
+        page.reload(wait_until='networkidle')
+        page.wait_for_timeout(700)
+        check('the other route remembers it is selected', page.inner_text('h1') == 'Test Short Loop')
+        check('no stray resume from the other route\'s progress',
+              'Resume' not in page.inner_text('#btn-start'), page.inner_text('#btn-start'))
+        page.click('.route[data-slug="sugarloaf-twisty"]')
+        page.wait_for_timeout(500)
+        check('switching back offers that route\'s own resume',
+              'Resume at mile 37' in page.inner_text('#btn-start'), page.inner_text('#btn-start'))
+        page.screenshot(path=f'{OUT}/8-routes.png')
+        page.evaluate("localStorage.clear()")
+
         br.close()
 finally:
     srv.terminate()
+    open(IDX, 'w').write(_orig_idx)
+    try: os.remove(f'{APP}/routes/test-short-loop.json')
+    except OSError: pass
 
 bad = [r for r in results if not r[1]]
 print('\n' + ('ALL PASSED' if not bad else 'FAILED') +

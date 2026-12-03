@@ -24,6 +24,29 @@ up Sugarloaf Mountain, which normal routers refuse to reproduce.
   you left off instead of restarting the loop
 - Has a practice mode that replays the ride at 6× speed with no GPS, so you can hear the prompts at home
 
+## Adding another route
+
+One command. Copy a share link from the calimoto app and run:
+
+```bash
+node tools/add-route.mjs https://calimoto.com/calimotour/r-XXXXXXXX
+```
+
+It reads the track off the share page, simplifies it, asks OpenStreetMap for the
+road names along it, works out the turns, and writes `routes/<slug>.json` plus an
+entry in `routes/index.json`. Commit those two files and the route appears in the
+picker on the start screen with every feature the first one has: voice prompts,
+off-route trail, resume, offline.
+
+```bash
+node tools/add-route.mjs <url> --name "Blue Ridge Day"   # your own label
+node tools/add-route.mjs <url> --no-names                # skip OpenStreetMap
+node tools/add-route.mjs --points saved.json --name "X"  # from a saved track
+```
+
+Nothing in the app is specific to one route. The engine, the prompts, the map and
+the tests all read whatever is in `routes/`.
+
 ## Running it
 
 It needs to be served over HTTPS (or `localhost`) — browsers refuse GPS otherwise.
@@ -58,7 +81,10 @@ python3 -m http.server 8000
 | `app.css` | Styling, dark theme, large touch targets |
 | `app.js` | GPS handling, voice, Leaflet map, wake lock, offline tiles, practice mode |
 | `nav-engine.js` | The route-following logic. No DOM, no browser APIs — pure and testable |
-| `route.json` | 536 route points plus 35 maneuvers with spoken instructions |
+| `routes/index.json` | the routes on offer, shown in the picker |
+| `routes/*.json` | one file per route: points plus maneuvers with spoken instructions |
+| `tools/add-route.mjs` | command line: calimoto link in, route file out |
+| `tools/route-build.mjs` | the geometry and wording behind it, kept testable |
 | `sw.js` | Service worker: app cached first, map tiles cached as seen |
 | `manifest.webmanifest` | Makes it installable to the home screen |
 | `vendor/` | Leaflet 1.9.4, bundled so the app works with no network |

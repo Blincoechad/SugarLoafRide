@@ -8,7 +8,9 @@ let route = null, nav = null, map = null, meMarker = null, watchId = null;
 let wakeLock = null, demoTimer = null, demoD = 0, demoMode = false;
 let muted = false, following = true, lastState = null, lastSpoken = '';
 let resumeFrom = null, lastSave = 0;
-const PROGRESS_KEY = 'sugarloaf-progress-v1';
+let routeIndex = [], routeSlug = null, mapSlug = null;
+const PROGRESS_KEY = () => 'sugarloaf-progress-v1:' + (routeSlug || 'default');
+const ROUTE_KEY = 'sugarloaf-route';
 let speeds = [], startWarnDone = false;
 
 /* ------------------------------------------------------------------ icons */
@@ -65,7 +67,7 @@ function say(text, priority = 1) {
    same road twice — standing still, nothing else can distinguish them. */
 function loadProgress() {
   try {
-    const p = JSON.parse(localStorage.getItem(PROGRESS_KEY) || 'null');
+    const p = JSON.parse(localStorage.getItem(PROGRESS_KEY()) || 'null');
     if (!p || typeof p.d !== 'number' || !Number.isFinite(p.d)) return null;
     if (Date.now() - p.t > 12 * 3600 * 1000) return null;         // yesterday's ride
     if (p.d < 500 || p.d > route.total - 300) return null;        // near either end: just start
@@ -77,9 +79,9 @@ function saveProgress(d) {
   const now = Date.now();
   if (now - lastSave < 5000) return;
   lastSave = now;
-  try { localStorage.setItem(PROGRESS_KEY, JSON.stringify({ d, t: now })); } catch {}
+  try { localStorage.setItem(PROGRESS_KEY(), JSON.stringify({ d, t: now })); } catch {}
 }
-function clearProgress() { try { localStorage.removeItem(PROGRESS_KEY); } catch {} }
+function clearProgress() { try { localStorage.removeItem(PROGRESS_KEY()); } catch {} }
 
 /* ------------------------------------------------------------------ misc UI */
 let toastT = null;
@@ -360,7 +362,8 @@ function startDemo() {
 async function begin(mode) {
   $('splash').classList.add('hidden');
   $('nav').classList.remove('hidden');
-  if (!map) initMap();
+  if (map && mapSlug !== routeSlug) { map.remove(); map = null; meMarker = null; backLine = null; departDot = null; }
+  if (!map) { initMap(); mapSlug = routeSlug; }
   setTimeout(() => map.invalidateSize(), 60);
 
   nav = new Navigator(route, (mode === 'live' && resumeFrom != null) ? { resumeFrom } : {});
@@ -389,6 +392,7 @@ function stopAll() {
   wakeLock = null;
   $('nav').classList.add('hidden');
   $('splash').classList.remove('hidden');
+  refreshStartButtons();
 }
 
 /* ------------------------------------------------------------------ offline tiles */
@@ -434,6 +438,56 @@ async function downloadTiles() {
   mark('offline', true);
 }
 
+/* --------------------------------------------------------- routes on offer */
+async function selectRoute(slug) {
+  const entry = routeIndex.find(r => r.slug === slug) || routeIndex[0];
+  const raw = await (await fetch('routes/' + entry.file)).json();
+  route = buildRoute(raw);
+  routeSlug = entry.slug;
+  try { localStorage.setItem(ROUTE_KEY, routeSlug); } catch {}
+
+  const turns = route.maneuvers.filter(m => m.kind === 'turn' || m.kind === 'uturn').length;
+  document.querySelector('.badge').textContent =
+    `${(route.total / 1609.344).toFixed(0)} mi · ${turns} turns`;
+  document.querySelector('h1').textContent = route.name || entry.name;
+  const sub = document.querySelector('.sub');
+  if (sub && route.source) sub.textContent = route.source;
+  resumeFrom = null;
+  refreshStartButtons();
+  renderPicker();
+}
+
+function renderPicker() {
+  const box = $('picker');
+  if (routeIndex.length < 2) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  box.classList.remove('hidden');
+  box.innerHTML = '<h2>Route</h2>' + routeIndex.map(r => `
+    <button class="route" data-slug="${r.slug}" aria-pressed="${r.slug === routeSlug}">
+      <span class="tick">${r.slug === routeSlug ? '\u2713' : ''}</span>
+      <span class="nm">${r.name}</span>
+      <span class="mt">${r.miles} mi &middot; ${r.turns} turns</span>
+    </button>`).join('');
+  box.querySelectorAll('.route').forEach(b =>
+    b.onclick = () => selectRoute(b.dataset.slug));
+}
+
+function refreshStartButtons() {
+  const saved = loadProgress();
+  if (saved) {
+    resumeFrom = saved.d;
+    $('btn-start').textContent = `Resume at mile ${(saved.d / 1609.344).toFixed(1)}`;
+    $('btn-resume').textContent = 'Start over';
+    $('btn-start').onclick = () => { startWarnDone = true; begin('live'); };
+    $('btn-resume').onclick = () => { clearProgress(); resumeFrom = null; refreshStartButtons(); begin('live'); };
+  } else {
+    resumeFrom = null;
+    $('btn-start').textContent = 'Start ride';
+    $('btn-resume').textContent = 'Join mid-route';
+    $('btn-start').onclick = () => begin('live');
+    $('btn-resume').onclick = () => { startWarnDone = true; begin('live'); };
+  }
+}
+
 /* ------------------------------------------------------------------ boot */
 (async function boot() {
   mark('https', location.protocol === 'https:' ||
@@ -443,16 +497,16 @@ async function downloadTiles() {
   mark('wake', 'wakeLock' in navigator);
 
   try {
-    const r = await fetch('route.json');
-    route = buildRoute(await r.json());
+    routeIndex = await (await fetch('routes/index.json')).json();
+    if (!Array.isArray(routeIndex) || !routeIndex.length) throw new Error('empty index');
   } catch (e) {
     document.body.innerHTML = '<p style="padding:40px;font:16px system-ui;color:#fff">' +
-      'Could not load route.json. Serve this folder over http(s), not from a file:// path.</p>';
+      'Could not load routes/index.json. Serve this folder over http(s), not from a file:// path.</p>';
     return;
   }
-  document.querySelector('.badge').textContent =
-    `${(route.total / 1609.344).toFixed(0)} mi loop · ` +
-    `${route.maneuvers.filter(m => m.kind === 'turn' || m.kind === 'uturn').length} turns`;
+  const wanted = localStorage.getItem(ROUTE_KEY);
+  await selectRoute(routeIndex.some(r => r.slug === wanted) ? wanted : routeIndex[0].slug);
+  renderPicker();
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -461,18 +515,7 @@ async function downloadTiles() {
     caches.open('tiles-v1').then(c => c.keys()).then(k => { if (k.length > 200) mark('offline', true); });
   }
 
-  const saved = loadProgress();
-  if (saved) {
-    resumeFrom = saved.d;
-    const mi = (saved.d / 1609.344).toFixed(1);
-    $('btn-start').textContent = `Resume at mile ${mi}`;
-    $('btn-resume').textContent = 'Start over';
-    $('btn-start').onclick = () => { startWarnDone = true; begin('live'); };
-    $('btn-resume').onclick = () => { clearProgress(); resumeFrom = null; begin('live'); };
-  } else {
-    $('btn-start').onclick = () => begin('live');
-    $('btn-resume').onclick = () => { startWarnDone = true; begin('live'); };
-  }
+  refreshStartButtons();
   $('btn-demo').onclick = () => begin('demo');
   $('btn-tiles').onclick = downloadTiles;
   $('btn-stop').onclick = stopAll;

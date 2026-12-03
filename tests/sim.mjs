@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { buildRoute, Navigator, pointAt, bearing, haversine, segIndexAt, distanceLabel }
   from '../nav-engine.js';
 
-const raw = JSON.parse(fs.readFileSync(new URL('../route.json', import.meta.url)));
+const raw = JSON.parse(fs.readFileSync(new URL('../routes/sugarloaf-twisty.json', import.meta.url)));
 export const route = buildRoute(raw);
 
 /* deterministic PRNG so a failure is reproducible */
