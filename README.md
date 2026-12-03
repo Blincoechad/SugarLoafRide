@@ -47,6 +47,14 @@ node tools/add-route.mjs --points saved.json --name "X"  # from a saved track
 Nothing in the app is specific to one route. The engine, the prompts, the map and
 the tests all read whatever is in `routes/`.
 
+The builder was checked by running it against the live calimoto link and
+OpenStreetMap and diffing the result against the route file that had been produced
+by hand: **35 maneuvers against 35, no difference in any instruction or
+classification**, positions within 30 m, total length within 1 m. That comparison
+found one real bug — the Overpass query was built from the simplified route's
+vertices, so roads joining in the middle of a long straight were never fetched and
+the junction with CR 561 was mistaken for a bend. It samples by distance now.
+
 ## Running it
 
 It needs to be served over HTTPS (or `localhost`) — browsers refuse GPS otherwise.
@@ -113,6 +121,7 @@ Three further rules keep it honest:
 ```bash
 node tests/run.mjs        # 33 checks on the engine, with simulated rides
 python3 tests/browser.py  # 26 checks driving the real app in a real browser
+node tests/builder.mjs    # 23 checks on the route builder, no network needed
 node tests/speed.mjs      # warning times at 55-100 mph and 1 or 0.5 GPS fixes a second
 ```
 
